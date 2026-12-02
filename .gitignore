@@ -18,8 +18,16 @@ dist/
 !.env.example
 uploads/
 models/*.pkl
+backend/models/*.joblib
 data/*.csv
+!data/ai_training.csv
 data/credential_slips.pdf
+data/generated_credentials_*.xlsx
+data/generated_credentials_*.pdf
+data/college_data.xlsx
+*.db
+*.sqlite
+*.sqlite3
 
 # Editors / OS
 .vscode/

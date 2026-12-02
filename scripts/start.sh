@@ -5,6 +5,7 @@ if [[ ! -x "$ROOT/backend/.venv/bin/python" || ! -d "$ROOT/frontend/node_modules
   echo "Run scripts/setup.sh first." >&2
   exit 1
 fi
+(cd "$ROOT/backend" && "$ROOT/backend/.venv/bin/python" -m alembic upgrade head)
 mkdir -p "$ROOT/.run"
 (
   cd "$ROOT/backend"
