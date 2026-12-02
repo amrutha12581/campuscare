@@ -13,9 +13,10 @@ from app.api.routes.auth import router as auth_router
 from app.core.config import settings
 from app.core.deps import get_db, require_roles
 from app.core.security import hash_password
-from app.models import Department, User
+from app.models import AuditLog, Department, User
 from app.models.enums import UserRole
 from app.services.credentials import new_credential
+from app.services.rate_limit import clear_rate_limits
 
 
 @pytest.fixture
@@ -77,25 +78,47 @@ def test_login_success_normalizes_login_id_and_me_uses_database(auth_client, db_
     body = response.json()
     assert body["token_type"] == "bearer"
     assert body["user"] == {
-        "id": user.id,
         "name": user.name,
         "role": "STUDENT",
         "department": "CSE",
         "must_change_password": False,
     }
+    assert "password_hash" not in body["user"]
+    assert db_session.query(AuditLog).filter_by(action="login_success").count() == 1
     me = auth_client.get("/api/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"})
     assert me.status_code == 200
     assert me.json()["role"] == "STUDENT"
 
 
-def test_login_failures_are_generic_and_inactive_users_are_denied(auth_client, db_session):
+def test_inactive_account_can_login_with_correct_password(auth_client, db_session):
+    make_user(db_session, login_id="OFFLINE1", active=False)
+    response = auth_client.post("/api/auth/login", json={"login_id": "OFFLINE1", "password": "OldPass123"})
+    assert response.status_code == 200
+    assert response.json()["user"]["role"] == "STUDENT"
+
+
+def test_inactive_wrong_password_and_unknown_user_fail_generically(auth_client, db_session):
     make_user(db_session, login_id="ACTIVE1")
     make_user(db_session, login_id="OFFLINE1", active=False)
-    wrong = auth_client.post("/api/auth/login", json={"login_id": "ACTIVE1", "password": "bad"})
+    wrong = auth_client.post("/api/auth/login", json={"login_id": "OFFLINE1", "password": "bad"})
     missing = auth_client.post("/api/auth/login", json={"login_id": "unknown", "password": "bad"})
-    inactive = auth_client.post("/api/auth/login", json={"login_id": "OFFLINE1", "password": "OldPass123"})
-    assert wrong.status_code == missing.status_code == inactive.status_code == 401
-    assert wrong.json() == missing.json() == inactive.json()
+    assert wrong.status_code == missing.status_code == 401
+    assert wrong.json() == missing.json()
+    assert wrong.json() == {"detail": "Invalid login ID or password."}
+    failures = db_session.query(AuditLog).filter_by(action="login_failure").all()
+    assert len(failures) == 2
+    assert all("password" not in str(item.details_json).casefold() for item in failures)
+
+
+def test_login_rate_limit_returns_generic_retry_message(auth_client, monkeypatch):
+    clear_rate_limits()
+    monkeypatch.setattr(settings, "login_rate_limit", 1)
+    first = auth_client.post("/api/auth/login", json={"login_id": "unknown", "password": "bad"})
+    blocked = auth_client.post("/api/auth/login", json={"login_id": "unknown", "password": "bad"})
+    assert first.status_code == 401
+    assert blocked.status_code == 429
+    assert "Too many login attempts" in blocked.json()["detail"]
+    clear_rate_limits()
 
 
 def test_fifth_failed_attempt_locks_for_fifteen_minutes(auth_client, db_session):
@@ -177,6 +200,7 @@ def test_generated_first_password_forces_change_then_allows_staff_access(auth_cl
     assert weak.status_code == 422
     changed = auth_client.post("/api/auth/change-password", headers=headers, json={"current_password": credential.password, "new_password": "ChangedPass456"})
     assert changed.status_code == 200
+    assert db_session.query(AuditLog).filter_by(action="password_change").count() == 1
     assert auth_client.get("/test/staff", headers=headers).status_code == 200
     assert auth_client.post("/api/auth/login", json={"login_id": "TEACH001", "password": "ChangedPass456"}).status_code == 200
     assert auth_client.post("/api/auth/login", json={"login_id": "TEACH001", "password": credential.password}).status_code == 401

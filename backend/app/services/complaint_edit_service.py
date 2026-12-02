@@ -21,6 +21,8 @@ from app.services.complaint_service import (
     sanitize_text,
 )
 from app.services.priority_service import assess_priority
+from app.services.access import ComplaintAccess, can_view_complaint
+from app.services.audit import record_audit
 from app.services.routing_service import (
     InvalidRoutingCategory,
     RoutingError,
@@ -64,7 +66,7 @@ def edit_complaint(
 ) -> Complaint:
     """Apply all supplied changes, routing, revision and notifications atomically."""
     complaint = session.get(Complaint, complaint_id)
-    if complaint is None or complaint.complainant_id != user.id:
+    if complaint is None or can_view_complaint(user, complaint) == ComplaintAccess.NONE or complaint.complainant_id != user.id:
         raise ComplaintNotFound
     if complaint.status == ComplaintStatus.RESOLVED or complaint.withdrawn_at is not None:
         raise EditStateConflict("Resolved or withdrawn complaints cannot be edited.")
@@ -235,7 +237,7 @@ def withdraw_complaint(
 ) -> Complaint:
     """Withdraw a non-resolved owned complaint without deleting related records."""
     complaint = session.get(Complaint, complaint_id)
-    if complaint is None or complaint.complainant_id != user.id:
+    if complaint is None or can_view_complaint(user, complaint) == ComplaintAccess.NONE or complaint.complainant_id != user.id:
         raise ComplaintNotFound
     if complaint.status == ComplaintStatus.RESOLVED:
         raise EditStateConflict("Resolved complaints cannot be withdrawn.")
@@ -245,6 +247,7 @@ def withdraw_complaint(
     complaint.withdrawn_at = utc_now()
     complaint.withdrawn_reason = cleaned_reason or None
     complaint.updated_at = utc_now()
+    record_audit(session, "withdraw", "complaint", entity_id=complaint.id, actor_user_id=user.id, details={"reason_present": bool(cleaned_reason)})
     session.add(
         Notification(
             user_id=complaint.assigned_authority_id,

@@ -4,11 +4,11 @@ from __future__ import annotations
 import os
 import secrets
 import subprocess
+import csv
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from openpyxl import Workbook
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
@@ -48,32 +48,16 @@ def new_credential(login_id: str, name: str, role: str, department: str = "") ->
 
 
 def write_credentials(credentials: list[Credential], directory: str | Path, *, prefix: str = "generated_credentials", pdf_prefix: str = "credential_slips", include_pdf: bool = True) -> tuple[Path, Path | None]:
-    """Write an XLSX credential list and optionally printable A4 PDF."""
+    """Write a one-time CSV credential list and optionally printable A4 PDF."""
     target = Path(directory)
     target.mkdir(parents=True, exist_ok=True)
-    xlsx = target / f"{prefix}.xlsx"
+    credential_csv = target / f"{prefix}.csv"
     pdf = target / f"{pdf_prefix}_{prefix.removeprefix('generated_credentials_')}.pdf" if include_pdf else None
-    workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "One-time credentials"
-    sheet.append(["Login ID", "Name", "Role", "Department", "Password"])
-    for item in credentials:
-        sheet.append([item.login_id, item.name, item.role, item.department, item.password])
-    sheet.freeze_panes = "A2"
-    sheet.print_title_rows = "1:1"
-    sheet.sheet_properties.pageSetUpPr.fitToPage = True
-    sheet.page_setup.orientation = "landscape"
-    sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
-    sheet.page_setup.fitToWidth = 1
-    sheet.page_setup.fitToHeight = 0
-    sheet.auto_filter.ref = sheet.dimensions
-    for column, width in {"A": 20, "B": 32, "C": 18, "D": 24, "E": 24}.items():
-        sheet.column_dimensions[column].width = width
-    for row in sheet.iter_rows(min_row=2):
-        for cell in row:
-            cell.data_type = "s"
-            cell.number_format = "@"
-    workbook.save(xlsx)
+    with credential_csv.open("w", encoding="utf-8", newline="") as output:
+        writer = csv.writer(output)
+        writer.writerow(["Login ID", "Name", "Role", "Department", "Password"])
+        for item in credentials:
+            writer.writerow([item.login_id, item.name, item.role, item.department, item.password])
     if pdf:
         from reportlab.platypus import Paragraph
 
@@ -101,7 +85,7 @@ def write_credentials(credentials: list[Credential], directory: str | Path, *, p
         ]))
         SimpleDocTemplate(str(pdf), pagesize=A4, leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=32).build([table])
     try:
-        for path in (xlsx, pdf):
+        for path in (credential_csv, pdf):
             if path is None:
                 continue
             if os.name == "nt":
@@ -120,8 +104,8 @@ def write_credentials(credentials: list[Credential], directory: str | Path, *, p
             else:
                 os.chmod(path, 0o600)
     except Exception:
-        xlsx.unlink(missing_ok=True)
+        credential_csv.unlink(missing_ok=True)
         if pdf:
             pdf.unlink(missing_ok=True)
         raise
-    return xlsx, pdf
+    return credential_csv, pdf

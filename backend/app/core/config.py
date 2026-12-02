@@ -35,6 +35,12 @@ class Settings(BaseSettings):
     priority_critical_threshold: float = 70.0
     force_password_change: bool = True
     frontend_origin: str = "http://localhost:5173"
+    max_request_body_bytes: int = 16 * 1024 * 1024
+    login_rate_limit: int = 20
+    login_rate_window_seconds: int = 60
+    complaint_create_rate_limit: int = 10
+    complaint_edit_rate_limit: int = 30
+    complaint_write_rate_window_seconds: int = 3600
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[3] / ".env",

@@ -1143,6 +1143,32 @@ The following points are not fully determined by the supplied SRS. They should b
 
 1. Administrative configuration: Who creates user accounts, departments, HOD mappings, the Principal account and Proctor assignments initially? The SRS does not define a separate administrator actor.
 
+## 11.1 Proposed Defaults for Stakeholder Confirmation
+
+The following proposals summarize the current binding rules and implementation. Each remains **Assumed, pending confirmation**; this list does not close the corresponding clarification or authorize behavior changes.
+
+1. **Section 11, item 1 — UC-03/UC-06, staff complaint categories and routing.** Proposed default: staff may select STUDENT_RELATED, DEPARTMENT, INFRASTRUCTURE, or OTHER; use the target student's current Proctor with the department HOD as fallback for STUDENT_RELATED, the department HOD for DEPARTMENT/INFRASTRUCTURE, and the Principal for OTHER. **Assumed, pending confirmation.**
+2. **Section 11, item 2 — UC-05/UC-06, category precedence.** Proposed default: the complainant-selected category controls routing; store the AI category separately and expose a mismatch only to authorities. **Assumed, pending confirmation.**
+3. **Section 11, item 3 — UC-05/UC-07, AI failure.** Proposed default: keep the complaint submitted and routed, mark AI failed, use Medium priority, and let the scheduler retry. **Assumed, pending confirmation.**
+4. **Section 11, item 4 — UC-07, priority scale and reassessment.** Proposed default: use Low/Medium/High/Critical with the configured seriousness weights, capped elapsed-time bonus, thresholds, and 15-minute scheduler interval described in `docs/priority-scoring.md`. **Assumed, pending confirmation.**
+5. **Section 11, item 5 — UC-07/UC-09, priority overrides.** Proposed default: the currently assigned authority may set a manual priority with a reason; retain AI, initial, current, and override values. **Assumed, pending confirmation.**
+6. **Section 11, item 6 — UC-02/UC-03, initial status.** Proposed default: every newly submitted complaint starts Pending. **Assumed, pending confirmation.**
+7. **Section 11, item 7 — UC-09, status permissions and reopening.** Proposed default: only the currently assigned authority changes status; allow reopening Resolved only with a required note and history entry. **Assumed, pending confirmation.**
+8. **Section 11, item 8 — UC-15, escalation path.** Proposed default: Proctor to department HOD and HOD to Principal; no return-to-previous-authority action. **Assumed, pending confirmation.**
+9. **Section 11, item 9 — UC-15, escalation mechanics.** Proposed default: require a reason, reassign immediately, and retain read-only access for the former authority. **Assumed, pending confirmation.**
+10. **Section 11, item 10 — UC-11/UC-12, Proctor reassignment history.** Proposed default: after an assignment ends, the former Proctor retains read-only access to existing academic complaints for that student; the current Proctor handles complaints according to the current assignment. **Assumed, pending confirmation.**
+11. **Section 11, item 11 — UC-04, attachment constraints.** Proposed default: JPG/PNG/WEBP only, maximum 5 MB each and three per complaint; verify actual format, strip EXIF, randomize stored names, and serve through the authorized attachment endpoint. **Assumed, pending confirmation.**
+12. **Section 11, item 12 — UC-10, messaging participants and read state.** Proposed default: messages are between the complainant and current assigned authority; former authorities are read-only. Use the existing per-message read marker for unread state; do not add other participants or read receipts. **Assumed, pending confirmation.**
+13. **Section 11, item 13 — UC-02/UC-03/UC-10, notifications.** Proposed default: use in-app notifications only, including assignment and message updates; no email, SMS, or push channel. **Assumed, pending confirmation.**
+14. **Section 11, item 14 — UC-08, editing and deletion.** Proposed default: allow complainants to edit their own complaints until Resolved, permit category changes only while Pending, allow withdrawal with no un-withdraw action, and never hard-delete a complaint. **Assumed, pending confirmation.**
+15. **Section 11, item 15 — setup/configuration, account and role administration.** Proposed default: use the existing CLI import/setup scripts for departments, accounts, HOD/Principal roles, and Proctor assignments; add no admin UI or role. **Assumed, pending confirmation.**
+
+16. **UC-01, account lifecycle and failed-login policy.** Proposed default: an inactive marker alone does not block login, as required by `AGENTS.md`; unknown users and incorrect passwords share one generic response. Retain the existing temporary failed-login lockout unless stakeholders revise it. **Assumed, pending confirmation.**
+17. **UC-03, Proctor's own complaint submissions.** Proposed default: a Proctor may submit staff complaints using the staff complaint categories and may view their own complaints under the complainant scope, in addition to their Proctor authority scope. **Assumed, pending confirmation.**
+18. **UC-11, Proctor assignment cardinality.** Proposed default: each student has at most one current Proctor assignment at a time; a Proctor may be assigned to multiple students. **Assumed, pending confirmation.**
+19. **UC-15, Proctor forwarding permission.** Proposed default: a Proctor may escalate a complaint currently assigned to them to the HOD of the complaint's department, requiring a reason and immediate reassignment. **Assumed, pending confirmation.**
+20. **UC-04, image-upload failure during complaint submission.** Proposed default: reject the submission with a clear validation error if any selected image fails validation or storage; the complainant can remove the image and submit again. **Assumed, pending confirmation.**
+
 # 12. Suggested Use Case Diagram Structure
 
 For drawing the UML use case diagram in a tool such as draw.io, Visual Paradigm or StarUML, use one system boundary labelled “AI-Based College Complaint Management System” and place these actors outside it: Student, Staff, Proctor, HOD, Principal and AI Module.

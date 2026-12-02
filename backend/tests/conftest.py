@@ -6,6 +6,15 @@ from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session
 
 from app.models import Base
+from app.services.rate_limit import clear_rate_limits
+
+
+@pytest.fixture(autouse=True)
+def isolated_rate_limiter() -> Iterator[None]:
+    """Keep in-memory rate-limit buckets isolated between database-backed tests."""
+    clear_rate_limits()
+    yield
+    clear_rate_limits()
 
 
 @pytest.fixture

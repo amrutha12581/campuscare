@@ -14,6 +14,7 @@ from app.models import AuditLog, Complaint, Department, Notification, ProctorAss
 from app.models.enums import ComplaintStatus, UserRole
 from app.services.credentials import Credential, new_credential
 from app.services.importers.people import ImportFileError, read_people_file
+from app.services.audit import record_audit
 
 
 class AccountSetupError(ValueError):
@@ -116,6 +117,7 @@ def set_hod(session: Session, pno: str, department_code: str, *, change: bool = 
                 session.add(Notification(user_id=user_id, complaint_id=complaint.id, notification_type="authority_changed", message=f"Complaint {complaint.complaint_code} was reassigned to the new department HOD."))
     new.role = UserRole.HOD
     new.department_id = dept.id
+    record_audit(session, "change_hod" if old and old.id != new.id else "role_change_hod", "department", entity_id=dept.id, details={"previous_user_id": old.id if old and old.id != new.id else None, "new_user_id": new.id, "department_code": dept.code})
     session.flush()
     return []
 
@@ -129,6 +131,7 @@ def create_principal(session: Session, pno: str, name: str | None = None) -> lis
         user.name = name.strip()
     user.role = UserRole.PRINCIPAL
     user.department_id = None
+    record_audit(session, "role_change_principal_created", "user", entity_id=user.id, details={"role": UserRole.PRINCIPAL.value})
     session.flush()
     return []
 
@@ -146,6 +149,7 @@ def replace_principal(session: Session, pno: str, former_department_code: str | 
         raise AccountSetupError("Supply --former-principal-department CODE to assign a department when demoting the former Principal to STAFF.")
     old.role, old.department_id = UserRole.STAFF, former_dept.id
     new.role, new.department_id = UserRole.PRINCIPAL, None
+    record_audit(session, "replace_principal", "user", entity_id=new.id, details={"former_principal_user_id": old.id, "new_principal_user_id": new.id})
     complaints = session.scalars(select(Complaint).where(Complaint.assigned_authority_id == old.id, Complaint.status != ComplaintStatus.RESOLVED, Complaint.withdrawn_at.is_(None))).all()
     for complaint in complaints:
         complaint.assigned_authority_id = new.id
@@ -170,6 +174,7 @@ def set_proctor(session: Session, proctor_pno: str, student_usn: str, *, unset: 
         proctor.role = UserRole.PROCTOR
         session.add(ProctorAssignment(proctor_id=proctor.id, student_id=student.id, start_date=now, is_active=True))
         profile.current_proctor_id = proctor.id
+    record_audit(session, "proctor_assignment_changed", "student", entity_id=student.id, details={"proctor_user_id": None if unset else proctor.id, "assignment_active": not unset})
     session.flush()
 
 
@@ -184,6 +189,7 @@ def unset_proctor(session: Session, student_usn: str) -> None:
         active.is_active = False
         active.end_date = datetime.now(timezone.utc)
     profile.current_proctor_id = None
+    record_audit(session, "proctor_assignment_ended", "student", entity_id=student.id, details={"previous_proctor_user_id": active.proctor_id if active else None})
     session.flush()
 
 
@@ -202,6 +208,7 @@ def unset_proctor_account(session: Session, proctor_pno: str, reassign_to: str |
         for profile in students:
             set_proctor(session, replacement.login_id, profile.usn)
     proctor.role = UserRole.STAFF
+    record_audit(session, "role_change_proctor_removed", "user", entity_id=proctor.id, details={"role": UserRole.STAFF.value})
     session.flush()
     return len(students)
 
@@ -232,6 +239,7 @@ def reset_password(session: Session, login_id: str, *, must_change: bool | None 
     credential, user.password_hash = new_credential(user.login_id, user.name, user.role.value, department.code if department else "")
     user.must_change_password = settings.force_password_change if must_change is None else must_change
     user.failed_attempts, user.locked_until = 0, None
+    record_audit(session, "password_reset", "user", entity_id=user.id)
     session.flush()
     return credential
 

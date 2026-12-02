@@ -49,14 +49,13 @@ def _raise_workflow_error(error: Exception) -> None:
     raise error
 
 
-def _message_response(db: Session, item: Message) -> MessageResponse:
+def _message_response(db: Session, item: Message, current_user: User) -> MessageResponse:
     sender = db.get(User, item.sender_id)
     return MessageResponse(
         id=item.id,
         complaint_id=item.complaint_id,
-        sender_id=item.sender_id,
+        is_mine=item.sender_id == current_user.id,
         sender_name=sender.name if sender else "Former user",
-        receiver_id=item.receiver_id,
         content=item.content,
         created_at=item.created_at,
         read_at=item.read_at,
@@ -93,7 +92,7 @@ def get_complaint_messages(
         messages, unread = list_complaint_messages(db, user, complaint_id)
     except WorkflowNotFound as exc:
         _raise_workflow_error(exc)
-    return MessageListResponse(items=[_message_response(db, item) for item in messages], unread_count=unread)
+    return MessageListResponse(items=[_message_response(db, item, user) for item in messages], unread_count=unread)
 
 
 @router.post(
@@ -112,7 +111,7 @@ def post_complaint_message(
         message = send_complaint_message(db, user, complaint_id, request.content)
     except (WorkflowNotFound, WorkflowReadOnly, WorkflowConflict) as exc:
         _raise_workflow_error(exc)
-    return _message_response(db, message)
+    return _message_response(db, message, user)
 
 
 @router.patch("/api/complaints/{complaint_id}/messages/read")

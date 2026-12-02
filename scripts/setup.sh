@@ -5,5 +5,5 @@ python3 -m venv "$ROOT/backend/.venv"
 "$ROOT/backend/.venv/bin/python" -m pip install --upgrade pip
 "$ROOT/backend/.venv/bin/python" -m pip install -r "$ROOT/backend/requirements.txt"
 (cd "$ROOT/backend" && "$ROOT/backend/.venv/bin/python" -m app.ai.train)
-npm --prefix "$ROOT/frontend" install
+npm --prefix "$ROOT/frontend" ci
 echo "Campus Care setup completed."

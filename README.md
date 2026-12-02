@@ -20,40 +20,66 @@ Windows: run `scripts\start.bat`. It opens separate terminal windows for the API
 
 macOS/Linux: run `bash scripts/start.sh`. It starts both services in the background and writes logs/PIDs under `.run/`.
 
-Both start scripts apply pending Alembic migrations before launching the API. To migrate manually, run `python -m alembic upgrade head` from `backend/`.
+Both start scripts apply pending Alembic migrations before launching the API. On Windows, from the repository root use `backend\.venv\Scripts\python.exe` for backend commands so they use the project's installed dependencies rather than a system or bundled interpreter. For a manual migration, change to `backend/` and run `.venv\Scripts\python.exe -m alembic upgrade head`.
 
 The API health endpoint is `http://127.0.0.1:8000/health`, and the frontend is `http://127.0.0.1:5173`.
 
 ## Test/build
 
-Windows: run `scripts\test.bat`.
+Windows: run `scripts\test.bat` (backend pytest, frontend component tests, and production build).
 
 macOS/Linux: run `bash scripts/test.sh`.
 
-The test script runs the backend pytest suite and builds the frontend. Equivalent Make targets are `make setup`, `make start`, and `make test` (macOS/Linux).
+The test script runs backend pytest, frontend component tests, and the frontend production build. Equivalent Make targets are `make setup`, `make start`, and `make test` (macOS/Linux).
 
 ## Initial college data and accounts
 
 Run `scripts/make-template.bat` on Windows or `bash scripts/make-template.sh` on macOS/Linux to create `data/college_data_TEMPLATE.xlsx`. Fill its Settings, Students, Teachers and Roles sheets, remove the example rows, and save a copy as `data/college_data.xlsx`. Use only fake data in `data/sample_college_data.xlsx` while learning the flow.
 
-Run `scripts/load-data.bat` or `bash scripts/load-data.sh`. The helper validates the workbook first, shows errors without changing the database, then asks before applying it. New accounts receive random temporary passwords. An Excel file is always created; the A4 printable slips PDF is skipped with `--no-slips`. The files are placed in `data/`, permission-restricted where supported, and contain plaintext passwords. Hand them out privately and delete the files afterward. Existing account passwords are preserved on repeat imports.
+Run `scripts/load-data.bat` or `bash scripts/load-data.sh`. The helper validates the workbook first, shows errors without changing the database, then asks before applying it. New accounts receive random temporary passwords. A one-time CSV is always created; the A4 printable slips PDF is skipped with `--no-slips`. The files are placed in `data/`, permission-restricted where supported, and contain plaintext passwords. Hand them out privately and delete the files afterward. Existing account passwords are preserved on repeat imports.
 
-To try the fake setup safely first, run `python -m app.cli load-all ../data/sample_college_data.xlsx --dry-run` from `backend/`. A dry run checks and reports the sample without writing to the database.
+To try the fake setup safely first, change to `backend/` and run `.venv\Scripts\python.exe -m app.cli load-all ..\data\sample_college_data.xlsx --dry-run`. A dry run checks and reports the sample without writing to the database.
 
-Useful commands (run from `backend/` after setup; see `python -m app.cli --help`):
+Useful commands (run from `backend/` after setup; on Windows, use `.venv\Scripts\python.exe -m app.cli --help` to view all commands):
 
-```text
-python -m app.cli load-all ../data/college_data.xlsx --dry-run
-python -m app.cli create-department --code CSE --name "Computer Science"
-python -m app.cli import-students ../data/students.docx --department CSE
-python -m app.cli import-teachers ../data/teachers.xlsx --department CSE
-python -m app.cli set-hod --pno T001
-python -m app.cli change-hod --department CSE --new-pno T002
-python -m app.cli create-principal --pno P001 --name "Principal Name"
-python -m app.cli replace-principal --new-pno P002 --former-principal-department CSE
-python -m app.cli assign-proctors --auto --department CSE
-python -m app.cli reset-password --login-id 1CC26IS001
-python -m app.cli regenerate-passwords --role ALL
+```powershell
+.\.venv\Scripts\python.exe -m app.cli load-all ..\data\college_data.xlsx --dry-run
+.\.venv\Scripts\python.exe -m app.cli create-department --code CSE --name "Computer Science"
+.\.venv\Scripts\python.exe -m app.cli import-students ..\data\students.docx --department CSE
+.\.venv\Scripts\python.exe -m app.cli import-teachers ..\data\teachers.xlsx --department CSE
+.\.venv\Scripts\python.exe -m app.cli set-hod --pno T001
+.\.venv\Scripts\python.exe -m app.cli change-hod --department CSE --new-pno T002
+.\.venv\Scripts\python.exe -m app.cli create-principal --pno P001 --name "Principal Name"
+.\.venv\Scripts\python.exe -m app.cli replace-principal --new-pno P002 --former-principal-department CSE
+.\.venv\Scripts\python.exe -m app.cli assign-proctors --auto --department CSE
+.\.venv\Scripts\python.exe -m app.cli reset-password --login-id 1CC26IS001
+.\.venv\Scripts\python.exe -m app.cli regenerate-passwords --role ALL
 ```
 
 `replace-principal` requires `--former-principal-department` because the former Principal must become a staff account, and all non-Principal accounts require a department. The choice of department is explicit so the tool does not assign one silently. Separate roster readers accept `.xlsx`, `.xlsm`, `.docx` and UTF-8 `.csv`; `.xls`, `.doc` and `.pdf` are rejected with conversion guidance.
+# Architecture
+
+```mermaid
+flowchart LR
+  Browser[React + Vite client] -->|Bearer JWT, JSON/API| API[FastAPI routes]
+  API --> Services[Access and business services]
+  Services --> DB[(SQLite local / PostgreSQL deployment)]
+  Services --> Files[Private upload volume]
+  Services --> AI[Local AI classifier]
+  CLI[Setup and account CLI] --> Services
+```
+
+## Configuration
+
+| Variable | Used by | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Backend | SQLAlchemy database connection; PostgreSQL in Compose. |
+| `SECRET_KEY` | Backend | JWT signing key; use a generated secret outside local development. |
+| `FRONTEND_ORIGIN` | Backend | Single allowed browser origin for CORS. |
+| `UPLOAD_DIR` | Backend | Private attachment storage directory. |
+| `VITE_API_URL` | Frontend build | API base path, normally `/api`. |
+| `VITE_API_PROXY_TARGET` | Vite dev server | Local backend URL used by development proxy. |
+| `POSTGRES_PASSWORD` | Compose | Database password supplied through deployment environment. |
+| `PORT` | Compose | Published frontend port; defaults to 8080. |
+
+For beginner setup and role-specific instructions, see [`docs/START_HERE.md`](docs/START_HERE.md) and [`docs/user-guide.md`](docs/user-guide.md).

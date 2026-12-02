@@ -131,12 +131,21 @@ def test_valid_student_and_staff_submission_and_lookup(complaint_client, db_sess
     assert student_result.json()["complaint_code"].startswith("CMP-")
     assert student_result.json()["status"] == "PENDING"
     assert len(student_result.json()["attachments"]) == 1
+    assert not {"ai_category", "seriousness", "mismatch_flag"} & student_result.json().keys()
     assert staff_result.json()["complainant_role"] == "STAFF"
     academic = db_session.scalar(select(Complaint).where(Complaint.complainant_id == student.id))
     general = db_session.scalar(select(Complaint).where(Complaint.complainant_id == staff.id))
     assert academic.assigned_authority_id == proctor.id
     assert general.assigned_authority_id == principal.id
     assert db_session.scalar(select(func.count(StatusHistory.id)).where(StatusHistory.complaint_id == academic.id)) == 1
+
+    student_detail = client.get(f"/api/complaints/{academic.id}", headers=auth(student))
+    student_list = client.get("/api/complaints", headers=auth(student))
+    principal_detail = client.get(f"/api/complaints/{general.id}", headers=auth(principal))
+    assert student_detail.status_code == student_list.status_code == principal_detail.status_code == 200
+    for payload in (student_detail.json(), student_list.json()["items"][0]):
+        assert not {"ai_category", "seriousness", "mismatch_flag"} & payload.keys()
+    assert {"ai_category", "seriousness", "mismatch_flag"} <= principal_detail.json().keys()
 
     lookup = client.get("/api/users/students/lookup?usn=1cs00100", headers=auth(staff))
     assert lookup.status_code == 200

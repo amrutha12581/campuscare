@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import csv
 
 import pytest
 from openpyxl import Workbook
@@ -17,9 +18,20 @@ from app.services.accounts import (
     AccountSetupError, auto_assign_proctors, create_department, create_principal,
     import_people, replace_principal, reset_password, set_hod, set_proctor,
 )
-from app.services.importers.people import ImportFileError, NumericIdentifierWarning, parse_people_file, read_people_file
+from app.services.importers.people import MAX_IMPORT_BYTES, ImportFileError, NumericIdentifierWarning, parse_people_file, read_people_file
 from app.services.importers.setup_workbook import validate_setup_workbook
 from app import cli
+
+
+def test_people_and_setup_imports_reject_oversized_files(tmp_path):
+    roster = tmp_path / "large.csv"
+    roster.open("wb").truncate(MAX_IMPORT_BYTES + 1)
+    with pytest.raises(ImportFileError, match="20 MB or smaller"):
+        parse_people_file(roster, "student")
+    workbook = tmp_path / "large.xlsx"
+    workbook.open("wb").truncate(MAX_IMPORT_BYTES + 1)
+    with pytest.raises(ImportFileError, match="20 MB or smaller"):
+        validate_setup_workbook(workbook)
 
 
 def test_header_aliases_and_numeric_identifier_warning(tmp_path):
@@ -127,12 +139,11 @@ def test_load_all_dry_run_and_real_import_are_atomic_and_idempotent(fresh_db, tm
         assert len(users) == 15
         hashes = {user.login_id: user.password_hash for user in users}
         assert session.scalar(select(Department).where(Department.code == "SAMPLE")) is not None
-    credential_file = next(tmp_path.glob("generated_credentials_*.xlsx"))
-    workbook = load_workbook(credential_file, data_only=True)
-    rows = list(workbook.active.iter_rows(min_row=2, values_only=True))
+    credential_file = next(tmp_path.glob("generated_credentials_*.csv"))
+    with credential_file.open(encoding="utf-8", newline="") as source:
+        rows = list(csv.DictReader(source))
     assert len(rows) == 15
-    assert workbook.active.freeze_panes == "A2"
-    assert all(row[4] and verify_password(row[4], hashes[row[0]]) for row in rows)
+    assert all(row["Password"] and verify_password(row["Password"], hashes[row["Login ID"]]) for row in rows)
     assert next(tmp_path.glob("credential_slips_*.pdf")).is_file()
 
     rerun = runner.invoke(cli.app, ["load-all", str(sample), "--out-dir", str(tmp_path)])

@@ -54,7 +54,7 @@ The user clarified that an inactive account must not be denied login solely beca
 - Added five-failure/15-minute lockout, generic login failures, forced password-change gating, current-password confirmation, minimum-length and letter/digit checks, and protection against reusing the current password. Generated passwords now guarantee a letter and digit so they satisfy the same policy.
 - Added a USN / PNO sign-in form and first-login password-change UI. JWTs are kept in memory; Vite proxies `/api` to the backend during development.
 - Verification: backend `python -m pytest -p no:cacheprovider`: 31 passed (one existing Starlette/httpx deprecation warning); frontend `npm run build`: passed. Tests used isolated temporary databases; no loader or project database was run.
-- **Rule conflict:** this prompt explicitly requires inactive accounts to be denied, which reverses the earlier user decision and the current AGENTS.md rule that an inactive marker alone must not block login. Prompt 4 was implemented as the latest instruction requires; AGENTS.md remains unchanged and needs reconciliation.
+- **Correction (Prompt 14):** Prompt 4's inactive-account denial conflicted with the binding `AGENTS.md` rule. Login now ignores the inactive marker by itself; incorrect passwords and unknown login IDs retain the same generic failure response. Tests cover inactive/correct-password success, inactive/wrong-password failure, and unknown-user failure.
 
 ## Prompt 5: Proctor-student management
 
@@ -116,3 +116,52 @@ The user clarified that an inactive account must not be denied login solely beca
 - A previous Prompt 9 test expected a former department HOD to lose access after a category reroute. Updated it to follow AGENTS.md: the department HOD position retains access to complaints historically routed there.
 - No message send/read API or consolidated status/escalation/message timeline endpoint exists yet. This access matrix verifies the `can_message_complaint` policy and the existing authorized revision-history endpoint; message APIs and full activity-history presentation remain for their respective workflow prompts.
 - Verification: full backend suite via `.venv/Scripts/python.exe -m pytest -p no:cacheprovider -q --tb=short`: 258 passed (one existing Starlette/httpx deprecation warning). Access matrix: 177 parameterized role/category/situation cases passed, plus the HOD position routing regression test. Tests use fresh isolated databases and temporary upload folders.
+
+## Prompt 13: Frontend foundation and first local setup
+
+- Replaced the single-screen sign-in demo with a React Router app shell, protected routes, forced password-change route, role-specific navigation, responsive workspace layout, accessible login form with password visibility control, global toast handling, and loading/empty states.
+- Added a typed API client for auth, complaint lists, and dashboard summary; integrated TanStack Query. JWTs are held in memory and copied to `sessionStorage` for same-tab reload recovery. No `localStorage` usage was added. Vite uses `VITE_API_URL=/api` and proxies to the backend at `VITE_API_PROXY_TARGET`; the backend CORS preflight accepted `http://localhost:5173` (200).
+- Added status, priority, and Withdrawn badges with separate labels and colors. Added component tests for login normalization/show-hide/error handling and unauthenticated, forced-change, and role-guard routes.
+- Corrected the credential exporter to save one-time passwords in a permission-restricted CSV and optional PDF, matching AGENTS.md. Updated tests and README; ignored generated credential CSV/PDF files.
+- Windows development environment: Python 3.12.10 installed per-user after finding the pre-existing MySQL Workbench Python was not a complete usable runtime; Node.js v24.11.1, npm 11.6.2, and Git 2.47.0.windows.1 are available. Created `backend/.venv`, installed `backend/requirements.txt`, installed frontend packages from the lockfile, trained the local AI model, and created root/frontend local environment files without overwriting existing files.
+- Applied Alembic revision `f2c31b9a8d7e` to the new SQLite database and loaded only the bundled synthetic sample workbook: 10 students, 5 teachers, and four role assignments (one HOD, one Principal, two Proctors). One-time demo credentials are in `data/generated_credentials_20261202T163153_913242Z.csv` and printable slips in `data/credential_slips_20261202T163153_913242Z.pdf`.
+- Verification: backend pytest 266 passed (one Starlette/httpx deprecation warning); frontend component tests 5 passed; frontend production build passed. The Windows start script applies migrations and opens the API and Vite frontend in separate terminals.
+- Open requirement clarifications in `docs/requirements.md` remain unresolved. Prompt 14 corrects the Prompt 4 inactive-account behavior and progress note to follow binding `AGENTS.md`.
+
+## Prompt 14: Student and staff screens, with post-frontend fixes
+
+- Corrected inactive-account authentication to follow `AGENTS.md`; generic login failures remain indistinguishable. Updated tests cover inactive success, inactive wrong-password, and unknown login ID.
+- Added the open clarification inventory in Section 11.1 of `docs/requirements.md`; every proposed default is explicitly marked **Assumed, pending confirmation**.
+- Cleared JWT state in memory and `sessionStorage` on logout, 401, and password change. Added `docs/known-limitations.md` documenting the XSS exposure of `sessionStorage` and a future `httpOnly` cookie option. A repository search found no `dangerouslySetInnerHTML`, `innerHTML`, or `outerHTML` usage in frontend/backend application code.
+- Updated Windows setup to locate Python 3.11+ without invoking bare `python`; start/test scripts use `backend\.venv\Scripts\python.exe`. README documents the virtual-environment command. Credential CSV/PDF patterns are ignored and generated credential files are not tracked.
+- Added student/staff (including Proctor submission) dashboard, complaint list/search/filter/pagination, new complaint form and image previews, detail/message/history views, editing with category lock and version conflict reload, and a non-reversible withdrawal confirmation. Added backend response flag `is_complainant` so former authorities with read access do not receive complainant-only edit/withdraw actions.
+- Complainant complaint responses now omit AI category, seriousness, and mismatch fields; authority responses retain those fields. Updated API tests to assert the role-dependent response shape.
+- Verification: `scripts\test.bat` passed: backend **267 passed**, frontend **8 passed**, and Vite production build passed. One pre-existing Starlette/httpx deprecation warning remains.
+- Remaining open items: all 20 proposed defaults in `docs/requirements.md` require stakeholder confirmation; no behavior was changed to resolve those open points.
+
+## Combined Prompts 15-17: Part A — authority workflows
+
+- Added role-scoped complaint inbox filters/search, priority/age sorting, unread message indicators, and edited/withdrawn/forwarded/read-only labels.
+- Added authority complaint workspaces with attachments, AI insights, revision/history views, status and reasoned priority updates, and reason-required escalation. Read-only former authorities and withdrawn complaints cannot use actions.
+- Added Proctor roster management, department summary statistics, Principal-only visible-scope summaries, and an unread notifications bell.
+- Added response counts for unread messages and category summaries; they are computed only for the authenticated user's scoped complaints. Complaint detail routes choose complainant or authority presentation by the backend's `is_complainant` flag.
+- Verification before Part B: frontend tests **13 passed**, frontend build passed; backend access/workflow/Proctor tests **193 passed** (one existing Starlette/httpx deprecation warning).
+
+## Combined Prompts 15-17: Parts B/C progress (2026-12-03)
+
+- Added route/security findings in `docs/security-review.md`, including complaint visibility dependencies, upload/import protections, logging observations, credential ignore rules, and remaining risks.
+- Removed public auth user IDs, message actor/recipient IDs, history actor IDs, revision IDs/editing actor IDs, and priority override actor IDs from response schemas. Complaint history filters keys ending in `_id` from event detail payloads.
+- Added audit entries for login outcomes, password change/reset/regeneration, role changes, import/load, status, escalation, priority override and withdrawal; HOD/principal audit actions have explicit names.
+- Added pytest-cov, Ruff and mypy project configuration, Makefile targets, a CI workflow, and frontend ESLint configuration/script. npm could not fetch ESLint because registry requests returned EACCES; backend lint/coverage packages were added to requirements but are not installed.
+- Added Dockerfiles, PostgreSQL Compose configuration, migrations at backend startup, persistent DB/upload volumes, Nginx API proxy/security headers, architecture diagram/config table, beginner setup, role guide, decisions, demo walkthrough and FR/UC traceability docs.
+- Frontend verification: `npm test -- --run`: **13 passed**; `npm run build`: passed. `npm run lint` could not run because ESLint is not installed.
+- Backend tests and coverage are blocked: `backend/.venv/Scripts/python.exe` targets missing Python 3.12.10 at `C:\Users\Chaithanya\AppData\Local\Programs\Python\Python312\python.exe`. Neither `py` nor `winget` is available to restore it in this session. Therefore coverage percentage is **not measured**, the 85% target is unverified, and `scripts/test.bat` has not completed.
+- Not implemented: `demo-seed` CLI and `scripts/demo-seed.bat`/`.sh`. Do not claim demo data was seeded. Docker and deployment docs are not runtime-tested. Python route/audit tests, Ruff and mypy remain outstanding.
+
+## Windows local environment verification (2026-12-03)
+
+- Restored Python 3.12.10 per-user after the virtual environment's original base interpreter was missing. The existing `backend/.venv` now runs and `pip check` reports no broken requirements.
+- Confirmed Node.js v24.11.1, npm 11.6.2, and Git 2.47.0.windows.1. Frontend dependencies are present; no `npm ci` was run because it removes the existing `node_modules` tree.
+- Existing root `.env` and `frontend/.env.local` were preserved without printing or overwriting their values. Backend is configured for local SQLite; Alembic revision is `f2c31b9a8d7e (head)`. No production data was loaded.
+- `scripts/test.bat`: backend **271 passed**, frontend **13 passed**, production build passed. One existing Starlette/httpx TestClient deprecation warning remains.
+- The initial backend test run exposed test-only rate limiter state leaking across isolated databases; `tests/conftest.py` now clears the in-process limiter around each test. Focused complaint submission tests: **16 passed**; full rerun passed.

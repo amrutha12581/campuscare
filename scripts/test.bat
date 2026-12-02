@@ -5,9 +5,11 @@ pushd "%ROOT%\backend"
 .venv\Scripts\python.exe -m pytest
 if errorlevel 1 goto :fail
 popd
+call npm --prefix "%ROOT%\frontend" run test
+if errorlevel 1 exit /b 1
 call npm --prefix "%ROOT%\frontend" run build
 if errorlevel 1 exit /b 1
-echo Backend tests and frontend build passed.
+echo Backend tests, frontend component tests, and production build passed.
 exit /b 0
 :fail
 popd

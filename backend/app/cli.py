@@ -25,6 +25,7 @@ from app.services.importers.people import ImportFileError, parse_people_file, re
 from app.services.importers.setup_workbook import validate_setup_workbook
 from app.services.ai_service import process_failed_ai
 from app.services.priority_service import reassess_all
+from app.services.audit import record_audit
 
 app = typer.Typer(no_args_is_help=True, help="Manage Campus Care department and account setup.")
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -48,8 +49,8 @@ def _write_credential_files(items: list[Credential], out_dir: Path, *, include_p
 
 
 def _report_credentials(paths: tuple[Path, Path | None]) -> None:
-    xlsx, pdf = paths
-    typer.echo(f"One-time credentials saved to: {xlsx}" + (f" and {pdf}" if pdf else ""))
+    credential_csv, pdf = paths
+    typer.echo(f"One-time credentials saved to: {credential_csv}" + (f" and {pdf}" if pdf else ""))
     if pdf:
         typer.echo("These files contain plaintext passwords. Print and hand out the slips, then delete both files. Never share or commit them; passwords are not printed or logged.")
     else:
@@ -213,6 +214,7 @@ def load_all(file: Path = typer.Argument(...), dry_run: bool = typer.Option(Fals
                         credential.role = item["role"]
                         credential.department = "" if item["role"] == "PRINCIPAL" else data.department_code
             auto_assign_proctors(session, department_code=data.department_code)
+            record_audit(session, "load_all", "import", details={"department_code": data.department_code, "student_count": len(data.students), "staff_count": len(data.teachers), "role_count": len(data.roles)})
             if credentials:
                 credential_paths = _write_credential_files(credentials, out_dir, include_pdf=not no_slips)
     except Exception as exc:
@@ -346,6 +348,7 @@ def regenerate_passwords(role: str = typer.Option("ALL", "--role"), out_dir: Pat
             if normalized == "STAFF" and user.role == UserRole.STUDENT:
                 continue
             credentials.append(reset_password(session, user.login_id))
+        record_audit(session, "password_regeneration", "user", details={"role_filter": normalized, "account_count": len(credentials)})
     _credentials_out(credentials, out_dir)
 
 

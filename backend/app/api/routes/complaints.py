@@ -9,11 +9,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.deps import get_current_user, get_db, require_roles
-from app.models import Attachment, Complaint, ComplaintRevision, StudentProfile, User
+from app.services.rate_limit import allow_request
+from app.models import Attachment, Complaint, ComplaintRevision, Escalation, Message, StudentProfile, User
 from app.models.enums import ComplaintCategory, ComplaintStatus, Priority, UserRole
 from app.schemas.complaints import (
     AttachmentResponse,
     ComplaintListResponse,
+    ComplaintPublicResponse,
     ComplaintResponse,
     ComplaintRevisionResponse,
     PriorityOverrideRequest,
@@ -50,7 +52,7 @@ from app.services.priority_service import (
 router = APIRouter(tags=["complaints"])
 
 
-@router.post("/api/complaints", response_model=ComplaintResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/api/complaints", response_model=ComplaintResponse | ComplaintPublicResponse, status_code=status.HTTP_201_CREATED)
 async def create_complaint(
     title: str = Form(...),
     description: str = Form(...),
@@ -59,10 +61,12 @@ async def create_complaint(
     images: list[UploadFile] = File(default=[]),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> ComplaintResponse:
+) -> ComplaintPublicResponse:
     """Submit a complaint and optional verified private images."""
     if user.role not in {UserRole.STUDENT, UserRole.STAFF, UserRole.PROCTOR}:
         raise HTTPException(status_code=403, detail="Only students and staff may submit complaints.")
+    if not allow_request(f"complaint-create:{user.id}", settings.complaint_create_rate_limit, settings.complaint_write_rate_window_seconds):
+        raise HTTPException(status_code=429, detail="Too many complaint submissions. Please wait before trying again.")
     uploaded: list[UploadedImage] = []
     for image in images:
         payload = await image.read(MAX_IMAGE_BYTES + 1)
@@ -85,7 +89,7 @@ async def create_complaint(
     attachment_rows = db.scalars(
         select(Attachment).where(Attachment.complaint_id == complaint.id).order_by(Attachment.id)
     ).all()
-    return ComplaintResponse(
+    return ComplaintPublicResponse(
         id=complaint.id,
         complaint_code=complaint.complaint_code,
         title=complaint.title,
@@ -98,9 +102,7 @@ async def create_complaint(
         initial_priority=complaint.initial_priority,
         current_priority=complaint.current_priority,
         priority_score=complaint.priority_score,
-        priority_overridden_by=complaint.priority_overridden_by,
-        priority_override_reason=complaint.priority_override_reason,
-        seriousness=None,
+        priority_is_overridden=complaint.priority_overridden_by is not None,
         last_assessed_at=complaint.last_assessed_at,
         created_at=complaint.created_at,
         version=complaint.version,
@@ -119,7 +121,7 @@ async def create_complaint(
 
 def _response_for_complaint(
     db: Session, complaint: Complaint, user: User | None = None
-) -> ComplaintResponse:
+) -> ComplaintResponse | ComplaintPublicResponse:
     attachment_rows = db.scalars(
         select(Attachment).where(Attachment.complaint_id == complaint.id).order_by(Attachment.id)
     ).all()
@@ -134,24 +136,35 @@ def _response_for_complaint(
     edited = db.scalar(
         select(ComplaintRevision.id).where(ComplaintRevision.complaint_id == complaint.id).limit(1)
     ) is not None
-    return ComplaintResponse(
+    unread_messages = 0
+    if user is not None:
+        unread_messages = db.scalar(
+            select(func.count(Message.id)).where(
+                Message.complaint_id == complaint.id,
+                Message.receiver_id == user.id,
+                Message.read_at.is_(None),
+            )
+        ) or 0
+    is_escalated = db.scalar(
+        select(Escalation.id).where(
+            Escalation.complaint_id == complaint.id,
+            Escalation.new_authority_id == complaint.assigned_authority_id,
+        ).limit(1)
+    ) is not None
+    common = dict(
         id=complaint.id,
         complaint_code=complaint.complaint_code,
         title=complaint.title,
         description=complaint.description,
         selected_category=complaint.selected_category,
         complainant_role=complaint.complainant_role,
-        ai_category=complaint.ai_category if authority_view else None,
-        mismatch_flag=complaint.mismatch_flag if authority_view else None,
         status=complaint.status,
         ai_status=complaint.ai_status,
         ai_priority=complaint.ai_priority,
         initial_priority=complaint.initial_priority,
         current_priority=complaint.current_priority,
         priority_score=complaint.priority_score,
-        priority_overridden_by=complaint.priority_overridden_by,
-        priority_override_reason=complaint.priority_override_reason,
-        seriousness=complaint.seriousness if authority_view else None,
+        priority_is_overridden=complaint.priority_overridden_by is not None,
         last_assessed_at=complaint.last_assessed_at,
         created_at=complaint.created_at,
         version=complaint.version,
@@ -160,6 +173,9 @@ def _response_for_complaint(
         is_edited=edited,
         assigned_authority_name=assigned_authority.name if assigned_authority else None,
         access_level=access.name if user is not None else None,
+        is_complainant=user is not None and user.id == complaint.complainant_id,
+        unread_message_count=unread_messages,
+        is_escalated=is_escalated,
         attachments=[
             AttachmentResponse(
                 id=item.id,
@@ -170,6 +186,15 @@ def _response_for_complaint(
             for item in attachment_rows
         ],
     )
+    if authority_view:
+        return ComplaintResponse(
+            **common,
+            ai_category=complaint.ai_category,
+            mismatch_flag=complaint.mismatch_flag,
+            seriousness=complaint.seriousness,
+            priority_override_reason=complaint.priority_override_reason,
+        )
+    return ComplaintPublicResponse(**common)
 
 
 @router.get("/api/complaints", response_model=ComplaintListResponse)
@@ -223,20 +248,25 @@ def dashboard_summary(
         select(scoped.c.status, func.count()).group_by(scoped.c.status)
     ):
         status_counts[value.value if hasattr(value, "value") else value] = count
+    category_counts = {item.value: 0 for item in ComplaintCategory}
     for value, count in db.execute(
         select(scoped.c.current_priority, func.count()).group_by(scoped.c.current_priority)
     ):
         priority_counts[value.value if hasattr(value, "value") else value] = count
+    for value, count in db.execute(
+        select(scoped.c.selected_category, func.count()).group_by(scoped.c.selected_category)
+    ):
+        category_counts[value.value if hasattr(value, "value") else value] = count
     total = sum(status_counts.values())
-    return {"total": total, "by_status": status_counts, "by_priority": priority_counts}
+    return {"total": total, "by_status": status_counts, "by_priority": priority_counts, "by_category": category_counts}
 
 
-@router.get("/api/complaints/{complaint_id}", response_model=ComplaintResponse)
+@router.get("/api/complaints/{complaint_id}", response_model=ComplaintResponse | ComplaintPublicResponse)
 def get_complaint(
     complaint_id: int,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> ComplaintResponse:
+) -> ComplaintResponse | ComplaintPublicResponse:
     """Return a complaint only through the central visibility policy."""
     complaint = db.get(Complaint, complaint_id)
     if complaint is None or can_view_complaint(user, complaint) == ComplaintAccess.NONE:
@@ -244,7 +274,7 @@ def get_complaint(
     return _response_for_complaint(db, complaint, user)
 
 
-@router.patch("/api/complaints/{complaint_id}", response_model=ComplaintResponse)
+@router.patch("/api/complaints/{complaint_id}", response_model=ComplaintResponse | ComplaintPublicResponse)
 async def patch_complaint(
     complaint_id: int,
     expected_version: int = Form(..., ge=1),
@@ -255,8 +285,10 @@ async def patch_complaint(
     remove_attachment_ids: list[int] = Form(default=[]),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> ComplaintResponse:
+) -> ComplaintResponse | ComplaintPublicResponse:
     """Edit a complainant's Pending or In Progress complaint atomically."""
+    if not allow_request(f"complaint-edit:{user.id}", settings.complaint_edit_rate_limit, settings.complaint_write_rate_window_seconds):
+        raise HTTPException(status_code=429, detail="Too many complaint edits. Please wait before trying again.")
     uploads = [
         UploadedImage(filename=image.filename or "upload", content=await image.read(MAX_IMAGE_BYTES + 1))
         for image in add_images
@@ -287,13 +319,13 @@ async def patch_complaint(
     return _response_for_complaint(db, complaint, user)
 
 
-@router.post("/api/complaints/{complaint_id}/withdraw", response_model=ComplaintResponse)
+@router.post("/api/complaints/{complaint_id}/withdraw", response_model=ComplaintResponse | ComplaintPublicResponse)
 def withdraw(
     complaint_id: int,
     request: WithdrawComplaintRequest | None = Body(default=None),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> ComplaintResponse:
+) -> ComplaintResponse | ComplaintPublicResponse:
     """Withdraw an owned complaint without changing its status or history."""
     try:
         complaint = withdraw_complaint(
@@ -309,13 +341,13 @@ def withdraw(
     return _response_for_complaint(db, complaint, user)
 
 
-@router.patch("/api/complaints/{complaint_id}/priority", response_model=ComplaintResponse)
+@router.patch("/api/complaints/{complaint_id}/priority", response_model=ComplaintResponse | ComplaintPublicResponse)
 def change_priority(
     complaint_id: int,
     request: PriorityOverrideRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> ComplaintResponse:
+) -> ComplaintResponse | ComplaintPublicResponse:
     """Allow the currently assigned authority to set a reasoned manual priority."""
     try:
         complaint = override_priority(

@@ -15,9 +15,8 @@ class AttachmentResponse(BaseModel):
     url: str
 
 
-class ComplaintResponse(BaseModel):
-    """Safe complaint submission confirmation."""
-
+class ComplaintPublicResponse(BaseModel):
+    """Complaint fields safe for complainants, with no AI assessment data."""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -26,17 +25,13 @@ class ComplaintResponse(BaseModel):
     description: str
     selected_category: ComplaintCategory
     complainant_role: UserRole
-    ai_category: ComplaintCategory | None = None
-    mismatch_flag: bool | None = None
     status: ComplaintStatus
     ai_status: AIStatus
     ai_priority: Priority
     initial_priority: Priority
     current_priority: Priority
     priority_score: float
-    priority_overridden_by: int | None = None
-    priority_override_reason: str | None = None
-    seriousness: int | None = None
+    priority_is_overridden: bool = False
     last_assessed_at: datetime | None = None
     created_at: datetime
     version: int
@@ -45,13 +40,25 @@ class ComplaintResponse(BaseModel):
     is_edited: bool = False
     assigned_authority_name: str | None = None
     access_level: str | None = None
+    is_complainant: bool = False
+    unread_message_count: int = 0
+    is_escalated: bool = False
     attachments: list[AttachmentResponse]
+
+
+class ComplaintResponse(ComplaintPublicResponse):
+    """Complaint fields plus AI assessment details for authorized authorities."""
+
+    ai_category: ComplaintCategory | None = None
+    mismatch_flag: bool | None = None
+    seriousness: int | None = None
+    priority_override_reason: str | None = None
 
 
 class ComplaintListResponse(BaseModel):
     """A paginated, visibility-filtered complaint result set."""
 
-    items: list[ComplaintResponse]
+    items: list[ComplaintResponse | ComplaintPublicResponse]
     total: int
     page: int
     page_size: int
@@ -67,8 +74,6 @@ class StudentLookupResponse(BaseModel):
 class ComplaintRevisionResponse(BaseModel):
     """Previous complaint content visible to authorized complaint viewers."""
 
-    id: int
-    edited_by: int
     old_title: str
     old_description: str
     old_category: ComplaintCategory

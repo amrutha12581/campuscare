@@ -2,5 +2,6 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 (cd "$ROOT/backend" && .venv/bin/python -m pytest)
+npm --prefix "$ROOT/frontend" run test
 npm --prefix "$ROOT/frontend" run build
-echo "Backend tests and frontend build passed."
+echo "Backend tests, frontend component tests, and production build passed."

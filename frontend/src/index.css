@@ -2,6 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #172554; background: #f8fafc; font-synthesis: none; text-rendering: optimizeLegibility; }
+:root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #172554; background: #f3f6fb; font-synthesis: none; text-rendering: optimizeLegibility; }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; min-height: 100vh; }
+:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+
+@layer components {
+  .form-input { @apply block w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-950 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-600 focus:ring-4 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100; }
+  .form-label { @apply block text-sm font-semibold text-slate-800; }
+  .filter-label { @apply block text-xs font-semibold uppercase tracking-wide text-slate-500; }
+  .primary-button { @apply inline-flex min-h-12 items-center justify-center rounded-xl bg-[#174b80] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#123b66] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 disabled:cursor-wait disabled:opacity-60; }
+  .secondary-button { @apply inline-flex min-h-10 items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-100; }
+}

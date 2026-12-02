@@ -12,6 +12,8 @@ from app.core.config import settings
 from app.models import Complaint, PriorityHistory, User
 from app.models.base import utc_now
 from app.models.enums import AIStatus, ComplaintStatus, Priority
+from app.services.access import ComplaintAccess, can_view_complaint
+from app.services.audit import record_audit
 
 _PRIORITY_RANK = {
     Priority.LOW: 0,
@@ -186,7 +188,7 @@ def override_priority(
 ) -> Complaint:
     """Set a manual priority without altering AI or initial priority fields."""
     complaint = session.get(Complaint, complaint_id)
-    if complaint is None or complaint.assigned_authority_id != user.id:
+    if complaint is None or complaint.assigned_authority_id != user.id or can_view_complaint(user, complaint) != ComplaintAccess.HANDLE:
         raise PriorityAuthorizationError
     if complaint.status == ComplaintStatus.RESOLVED or complaint.withdrawn_at is not None:
         raise PriorityStateError("Resolved or withdrawn complaints cannot have priority changed.")
@@ -208,6 +210,7 @@ def override_priority(
             reason=cleaned_reason,
         )
     )
+    record_audit(session, "priority_override", "complaint", entity_id=complaint.id, actor_user_id=user.id, details={"previous_priority": previous.value, "new_priority": new_priority.value})
     session.commit()
     session.refresh(complaint)
     return complaint

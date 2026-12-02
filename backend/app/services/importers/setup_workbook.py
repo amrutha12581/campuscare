@@ -20,6 +20,8 @@ from app.services.importers.people import (
     _headers_in_first_ten,
     _normalize_header,
     parse_people_file,
+    MAX_IMPORT_BYTES,
+    _validate_archive,
 )
 
 _EXAMPLE_MARKER = "example - delete"
@@ -182,6 +184,11 @@ def validate_setup_workbook(path: str | Path, *, id_width: int | None = None) ->
     """Read all setup sheets and return row and configuration diagnostics."""
     source = Path(path)
     result = SetupWorkbookData()
+    if not source.is_file():
+        raise ImportFileError(ImportProblem(str(source), "File was not found."))
+    if source.stat().st_size > MAX_IMPORT_BYTES:
+        raise ImportFileError(ImportProblem(str(source), "Import files must be 20 MB or smaller."))
+    _validate_archive(source)
     try:
         workbook = load_workbook(source, data_only=True, read_only=False)
     except FileNotFoundError as exc:

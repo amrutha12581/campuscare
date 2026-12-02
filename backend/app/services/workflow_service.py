@@ -27,6 +27,7 @@ from app.services.access import (
     can_view_complaint,
     visible_complaints_query,
 )
+from app.services.audit import record_audit
 
 
 class WorkflowNotFound(Exception):
@@ -90,6 +91,7 @@ def update_complaint_status(
             created_at=now,
         )
     )
+    record_audit(session, "status_change", "complaint", entity_id=complaint.id, actor_user_id=user.id, details={"previous_status": previous_status.value, "new_status": new_status.value, "note_present": bool(cleaned_note)})
     session.add(
         Notification(
             user_id=complaint.complainant_id,
@@ -242,6 +244,7 @@ def escalate_complaint(session: Session, user: User, complaint_id: int, reason: 
             created_at=now,
         )
     )
+    record_audit(session, "escalation", "complaint", entity_id=complaint.id, actor_user_id=user.id, details={"previous_authority_id": previous_authority_id, "new_authority_id": target.id})
     for user_id, kind, message in (
         (target.id, "COMPLAINT_ESCALATED", f"Complaint {complaint.complaint_code} was escalated to you."),
         (complaint.complainant_id, "COMPLAINT_ESCALATED", f"Complaint {complaint.complaint_code} was escalated."),
@@ -315,9 +318,11 @@ def complaint_history(session: Session, user: User, complaint_id: int) -> list[d
                 "type": kind,
                 "summary": summary,
                 "occurred_at": occurred_at,
-                "actor_id": actor_id,
                 "actor_name": actor.name if actor is not None else None,
-                "details": details,
+                "details": {
+                    key: value for key, value in details.items()
+                    if not key.endswith("_id") and key not in {"actor_id", "user_id"}
+                },
                 "_order": len(events),
             }
         )
@@ -414,18 +419,16 @@ def complaint_history(session: Session, user: User, complaint_id: int) -> list[d
             "Complaint escalated",
             row.created_at,
             row.previous_authority_id,
-            previous_authority_id=row.previous_authority_id,
-            new_authority_id=row.new_authority_id,
             reason=row.reason,
         )
     for row in session.scalars(
         select(Message).where(Message.complaint_id == complaint.id).order_by(Message.created_at, Message.id)
     ):
-        add("message", "Complaint message sent", row.created_at, row.sender_id, message_id=row.id, content=row.content)
+        add("message", "Complaint message sent", row.created_at, row.sender_id, content=row.content)
     for row in session.scalars(
         select(Attachment).where(Attachment.complaint_id == complaint.id).order_by(Attachment.uploaded_at, Attachment.id)
     ):
-        add("attachment_added", "Attachment added", row.uploaded_at, complaint.complainant_id, attachment_id=row.id, file_name=row.file_name)
+        add("attachment_added", "Attachment added", row.uploaded_at, complaint.complainant_id, file_name=row.file_name)
 
     events.sort(key=lambda item: (item["occurred_at"], item["_order"]))
     for event in events:

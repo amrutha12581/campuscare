@@ -48,9 +48,8 @@ class MessageResponse(BaseModel):
 
     id: int
     complaint_id: int
-    sender_id: int
+    is_mine: bool
     sender_name: str
-    receiver_id: int
     content: str
     created_at: datetime
     read_at: datetime | None
@@ -69,7 +68,6 @@ class HistoryEventResponse(BaseModel):
     type: str
     summary: str
     occurred_at: datetime
-    actor_id: int | None = None
     actor_name: str | None = None
     details: dict = Field(default_factory=dict)
 

@@ -123,9 +123,7 @@ def test_end_to_end_student_proctor_hod_principal_and_full_history(
     assert complaint.assigned_authority_id == proctor.id
     assert can_view_complaint(proctor, complaint) == ComplaintAccess.HANDLE
     student_detail = client.get(f"/api/complaints/{complaint_id}", headers=_auth(student)).json()
-    assert student_detail["ai_category"] is None
-    assert student_detail["seriousness"] is None
-    assert student_detail["mismatch_flag"] is None
+    assert {"ai_category", "seriousness", "mismatch_flag"}.isdisjoint(student_detail)
     authority_detail = client.get(f"/api/complaints/{complaint_id}", headers=_auth(proctor)).json()
     assert authority_detail["ai_category"] == "ACADEMIC"
     assert authority_detail["seriousness"] == 2

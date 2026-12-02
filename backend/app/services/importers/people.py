@@ -10,6 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 import unicodedata
+from zipfile import BadZipFile, ZipFile
 
 from docx import Document
 from openpyxl import load_workbook
@@ -38,6 +39,9 @@ NAME_ALIASES = ("name", "student name", "staff name", "full name")
 _SCIENTIFIC_TEXT = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)[eE][+-]?\d+$")
 _SCIENTIFIC_FORMAT = re.compile(r"[0#?](?:\.[0#?]+)?[Ee][+-]?[0#]+")
 _SPACES = re.compile(r"\s+")
+MAX_IMPORT_BYTES = 20 * 1024 * 1024
+MAX_ARCHIVE_EXPANDED_BYTES = 100 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 1000
 
 
 class NumericIdentifierWarning(UserWarning):
@@ -353,9 +357,13 @@ def parse_people_file(
         )
     if not source.is_file():
         raise ImportFileError(ImportProblem(str(source), "File was not found."))
+    if source.stat().st_size > MAX_IMPORT_BYTES:
+        raise ImportFileError(ImportProblem(str(source), "Import files must be 20 MB or smaller."))
     if suffix in {".xlsx", ".xlsm"}:
+        _validate_archive(source)
         return _workbook_grid(source, sheet, kind, id_width)
     if suffix == ".docx":
+        _validate_archive(source)
         return _docx_grid(source, kind, id_width)
     if suffix == ".csv":
         try:
@@ -373,6 +381,17 @@ def parse_people_file(
     raise ImportFileError(
         ImportProblem(str(source), "Supported formats are .xlsx, .xlsm, .docx, and .csv.")
     )
+
+
+def _validate_archive(source: Path) -> None:
+    """Reject oversized or malformed OpenXML archives before parsing them."""
+    try:
+        with ZipFile(source) as archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_ARCHIVE_ENTRIES or sum(item.file_size for item in entries) > MAX_ARCHIVE_EXPANDED_BYTES:
+                raise ImportFileError(ImportProblem(source.name, "Office import archive exceeds safe expansion limits."))
+    except BadZipFile as exc:
+        raise ImportFileError(ImportProblem(source.name, "Office import file is not a valid OpenXML archive.")) from exc
 
 
 def read_people_file(

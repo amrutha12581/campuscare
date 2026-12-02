@@ -9,7 +9,7 @@ fi
 mkdir -p "$ROOT/.run"
 (
   cd "$ROOT/backend"
-  nohup "$ROOT/backend/.venv/bin/python" -m uvicorn app.main:app --reload >"$ROOT/.run/backend.log" 2>&1 &
+  nohup "$ROOT/backend/.venv/bin/python" -m uvicorn app.main:app --reload --no-access-log >"$ROOT/.run/backend.log" 2>&1 &
   echo $! > "$ROOT/.run/backend.pid"
 )
 (

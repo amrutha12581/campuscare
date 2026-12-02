@@ -198,6 +198,7 @@ def test_role_category_situation_access_matrix(
     dashboard = token_client.get("/api/dashboard/summary", headers=headers)
     assert dashboard.status_code == 200
     assert dashboard.json()["total"] == int(expected != ComplaintAccess.NONE and situation != "withdrawn")
+    assert dashboard.json()["by_category"][category.value] == int(expected != ComplaintAccess.NONE and situation != "withdrawn")
 
     detail = token_client.get(f"/api/complaints/{complaint.id}", headers=headers)
     assert detail.status_code == (404 if expected == ComplaintAccess.NONE else 200)
@@ -213,12 +214,19 @@ def test_role_category_situation_access_matrix(
     assert (complaint.id in search_ids) == (expected != ComplaintAccess.NONE and situation != "withdrawn")
     if expected != ComplaintAccess.NONE:
         body = detail.json()
+        assert body["unread_message_count"] == 0
+        assert body["is_escalated"] is (situation in {"forwarded", "former"} and actor.id != complaint.complainant_id)
         is_authority = actor.id != complaint.complainant_id and actor.role in {
             UserRole.PROCTOR,
             UserRole.HOD,
             UserRole.PRINCIPAL,
         }
-        assert (body["ai_category"] is not None) is (is_authority and complaint.ai_category is not None)
+        ai_fields = {"ai_category", "seriousness", "mismatch_flag"}
+        if is_authority:
+            assert ai_fields.issubset(body)
+            assert (body["ai_category"] is not None) is (complaint.ai_category is not None)
+        else:
+            assert ai_fields.isdisjoint(body)
     app.dependency_overrides.clear()
 
 

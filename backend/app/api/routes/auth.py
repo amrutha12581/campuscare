@@ -1,5 +1,5 @@
 """Login, password changes, and current-user endpoints."""
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, get_db
@@ -19,15 +19,20 @@ from app.services.auth import (
     change_user_password,
     public_user_data,
 )
+from app.services.rate_limit import allow_request
+from app.core.config import settings
 
 router = APIRouter(prefix="/api/auth", tags=["authentication"])
 
 
 @router.post("/login", response_model=LoginResponse)
-def login(request: LoginRequest, db: Session = Depends(get_db)) -> LoginResponse:
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> LoginResponse:
     """Authenticate using a USN/PNO and return a short-lived bearer token."""
+    client_ip = request.client.host if request.client else "unknown"
+    if not allow_request(f"login:{client_ip}", settings.login_rate_limit, settings.login_rate_window_seconds):
+        raise HTTPException(status_code=429, detail="Too many login attempts. Please wait before trying again.")
     try:
-        user = authenticate_user(db, request.login_id, request.password)
+        user = authenticate_user(db, payload.login_id, payload.password)
     except AuthenticationFailed:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -17,6 +17,7 @@ if errorlevel 1 (
   exit /b 1
 )
 popd
-start "Campus Care API" cmd /k "cd /d ""%ROOT%\backend"" ^&^& ""%ROOT%\backend\.venv\Scripts\python.exe"" -m uvicorn app.main:app --reload"
+start "Campus Care API" cmd /k "cd /d ""%ROOT%\backend"" ^&^& ""%ROOT%\backend\.venv\Scripts\python.exe"" -m uvicorn app.main:app --reload --no-access-log"
 start "Campus Care Frontend" cmd /k "cd /d ""%ROOT%\frontend"" ^&^& npm run dev"
 echo Backend: http://127.0.0.1:8000/health
+echo Frontend: http://localhost:5173
